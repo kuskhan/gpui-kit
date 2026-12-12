@@ -1016,10 +1016,10 @@ fn days_in_month(year: i32, month: u32, first_day: Weekday) -> Vec<Vec<civil::Da
     let start = first
         .checked_sub(jiff::Span::new().days(offset))
         .unwrap_or(civil::Date::MIN);
-    let count = (first.days_in_month() + offset) as usize;
+    // Keep the grid height steady as the user moves between months.
     start
         .series(jiff::Span::new().days(1))
-        .take(count.div_ceil(7) * 7)
+        .take(6 * 7)
         .collect::<Vec<_>>()
         .chunks(7)
         .map(<[_]>::to_vec)
@@ -1035,6 +1035,39 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn calendar_months_keep_six_complete_weeks() {
+        for (year, month, first_day, first, last) in [
+            (
+                2021,
+                2,
+                Weekday::Monday,
+                civil::date(2021, 2, 1),
+                civil::date(2021, 3, 14),
+            ),
+            (
+                2021,
+                2,
+                Weekday::Sunday,
+                civil::date(2021, 1, 31),
+                civil::date(2021, 3, 13),
+            ),
+            (
+                2020,
+                8,
+                Weekday::Monday,
+                civil::date(2020, 7, 27),
+                civil::date(2020, 9, 6),
+            ),
+        ] {
+            let weeks = days_in_month(year, month, first_day);
+            assert_eq!(weeks.len(), 6);
+            assert!(weeks.iter().all(|week| week.len() == 7));
+            assert_eq!(weeks.first().unwrap()[0], first);
+            assert_eq!(weeks.last().unwrap()[6], last);
+        }
+    }
 
     #[gpui::test]
     fn calendar_keyboard_moves_pages_and_selects(cx: &mut gpui::TestAppContext) {
