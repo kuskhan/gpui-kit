@@ -1,13 +1,14 @@
 use gpui::{
     App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StyleRefinement, Styled, Window, prelude::FluentBuilder as _, px,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    prelude::FluentBuilder as _, px,
 };
 use jiff::civil::Weekday;
 use rust_i18n::t;
 
 use crate::{ActiveTheme, Icon, IconName, Sizable, Size, StyledExt as _};
 
-use gpui_base::{Calendar as BaseCalendar, CalendarItemKind, LayoutDirection};
+use gpui_base::{Calendar as BaseCalendar, CalendarItemKind, LayoutDirection, LogicalStyledExt as _};
 pub use gpui_base::{CalendarEvent, CalendarState, Date, Matcher};
 
 fn month_name(month: i32) -> SharedString {
@@ -31,6 +32,19 @@ fn month_name(month: i32) -> SharedString {
 
 fn year_first(locale: &str) -> bool {
     t!("Calendar.year_first", locale = locale) == "true"
+}
+
+fn header_year(locale: &str, year: i32) -> SharedString {
+    t!("Calendar.year", locale = locale, year = year).into()
+}
+
+/// Inner padding for grouped buttons. Other locales keep the distributed layout.
+fn header_padding(locale: &str) -> Option<f32> {
+    match t!("Calendar.header_spacing", locale = locale).as_ref() {
+        "joined" => Some(0.),
+        "spaced" => Some(2.),
+        _ => None,
+    }
 }
 
 fn uses_compact_text(kind: CalendarItemKind) -> bool {
@@ -85,14 +99,18 @@ impl RenderOnce for Calendar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
         let month_count = self.number_of_months.max(1) as f32;
+        let year_first = year_first(&crate::locale());
+        let padding = header_padding(&crate::locale());
         BaseCalendar::new(self.id, &self.state)
             .number_of_months(self.number_of_months)
             .first_day_of_week(self.first_day_of_week)
-            .year_first(year_first(&crate::locale()))
+            .year_first(year_first)
+            .group_header(padding.is_some())
             .label(|kind, value| match kind {
                 CalendarItemKind::Previous => "‹".into(),
                 CalendarItemKind::Next => "›".into(),
                 CalendarItemKind::MonthToggle | CalendarItemKind::Month => month_name(value),
+                CalendarItemKind::YearToggle => header_year(&crate::locale(), value),
                 CalendarItemKind::Weekday => match value {
                     0 => t!("Calendar.week.0"),
                     1 => t!("Calendar.week.1"),
@@ -142,7 +160,7 @@ impl RenderOnce for Calendar {
                         state.kind(),
                         CalendarItemKind::MonthToggle | CalendarItemKind::YearToggle
                     ),
-                    |this| this.text_sm().font_medium(),
+                    |this| this.role(gpui::Role::Button).text_sm().font_medium(),
                 )
                 .when(
                     matches!(
@@ -172,6 +190,14 @@ impl RenderOnce for Calendar {
                         })
                     },
                 )
+                .when_some(padding, |this, inner| {
+                    let first = match state.kind() {
+                        CalendarItemKind::YearToggle => year_first,
+                        CalendarItemKind::MonthToggle => !year_first,
+                        _ => return this,
+                    };
+                    if first { this.pe(px(inner), cx) } else { this.ps(px(inner), cx) }
+                })
                 .when(state.is_muted(), |this| {
                     this.text_color(cx.theme().muted_foreground)
                         .when(state.is_disabled(), |this| this.opacity(0.5))
@@ -233,7 +259,7 @@ fn end_chevron(cx: &App) -> IconName {
 
 #[cfg(test)]
 mod tests {
-    use super::{CalendarItemKind, Date, uses_compact_text, year_first};
+    use super::{CalendarItemKind, Date, header_padding, header_year, uses_compact_text, year_first};
 
     #[test]
     fn date_display_is_stable() {
@@ -252,8 +278,21 @@ mod tests {
     }
 
     #[test]
+    fn header_year_and_spacing_follow_the_locale() {
+        for (locale, year, padding) in [
+            ("en", "2026", None),
+            ("ko", "2026년", Some(2.)),
+            ("ja", "2026年", Some(0.)),
+            ("fr", "2026", None),
+        ] {
+            assert_eq!(header_year(locale, 2026).as_ref(), year);
+            assert_eq!(header_padding(locale), padding);
+        }
+    }
+
+    #[test]
     fn year_first_follows_the_locale() {
-        for locale in ["ja", "zh-CN", "zh-HK", "zh-TW"] {
+        for locale in ["ko", "ja", "zh-CN", "zh-HK", "zh-TW"] {
             assert!(year_first(locale), "{locale} puts the year first");
         }
         for locale in ["en", "fr", "ru"] {

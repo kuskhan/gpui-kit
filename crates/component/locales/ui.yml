@@ -314,8 +314,17 @@ Calendar:
     zh-HK: 十二月
     zh-TW: 十二月
     it: Dicembre
+  year:
+    en: "%{year}"
+    ko: "%{year}년"
+    ja: "%{year}年"
+  header_spacing:
+    en: "distributed"
+    ko: "spaced"
+    ja: "joined"
   year_first:
     en: "false"
+    ko: "true"
     ja: "true"
     zh-CN: "true"
     zh-HK: "true"

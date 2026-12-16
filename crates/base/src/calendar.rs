@@ -691,6 +691,7 @@ pub struct Calendar {
     number_of_months: usize,
     first_day_of_week: Weekday,
     year_first: bool,
+    group_header: bool,
     style: StyleRefinement,
     item: ItemRenderer,
     label: Labeler,
@@ -704,6 +705,7 @@ impl Calendar {
             number_of_months: 1,
             first_day_of_week: Weekday::Sunday,
             year_first: false,
+            group_header: false,
             style: StyleRefinement::default(),
             item: Rc::new(|item, _, _, _| item.into_any_element()),
             label: Rc::new(|kind, value| match kind {
@@ -726,6 +728,11 @@ impl Calendar {
     /// Japanese and Chinese write a date.
     pub fn year_first(mut self, year_first: bool) -> Self {
         self.year_first = year_first;
+        self
+    }
+    /// Keep the two header buttons together between the navigation arrows.
+    pub fn group_header(mut self, group: bool) -> Self {
+        self.group_header = group;
         self
     }
     pub fn item(
@@ -810,6 +817,7 @@ impl RenderOnce for Calendar {
             if self.year_first {
                 toggles.reverse();
             }
+            let mut group = self.group_header.then(|| h_flex().flex_row_dir(cx).items_center());
             for (kind, value, active) in toggles {
                 let st = CalendarItemState::new(kind).active(active);
                 let entity = self.state.clone();
@@ -835,13 +843,21 @@ impl RenderOnce for Calendar {
                         cx.notify();
                     })
                 });
-                header = header.child((self.item)(item, st, window, cx));
+                let button = (self.item)(item, st, window, cx);
+                if let Some(group) = &mut group {
+                    group.extend(std::iter::once(button));
+                } else {
+                    header = header.child(button);
+                }
+            }
+            if let Some(group) = group {
+                header = header.child(group);
             }
         } else {
             for offset in 0..count {
                 let (y, m) = self.state.read(cx).offset_year_month(offset);
                 let month = (self.label)(CalendarItemKind::MonthToggle, m as i32);
-                let year = SharedString::from(y.to_string());
+                let year = (self.label)(CalendarItemKind::YearToggle, y);
                 let (first, second) = if self.year_first {
                     (year, month)
                 } else {
