@@ -339,6 +339,8 @@ pub struct Dialog {
     children: Vec<AnyElement>,
     trigger: Option<AnyElement>,
     title: Option<AnyElement>,
+    /// The accessible name the caller set, used in place of the title's.
+    accessibility_label: Option<SharedString>,
     /// The dialog's accessible name and description, taken from a plain-text
     /// title and description.
     pub(crate) accessible_title: Option<SharedString>,
@@ -408,6 +410,7 @@ impl Dialog {
             style: StyleRefinement::default(),
             trigger: None,
             title: None,
+            accessibility_label: None,
             accessible_title: None,
             accessible_description: None,
             header: None,
@@ -448,6 +451,18 @@ impl Dialog {
     pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
         self.accessible_title = plain_text(&title);
         self.title = Some(title.into_any_element());
+        self
+    }
+
+    /// Set the name a screen reader announces for the dialog.
+    ///
+    /// A dialog's name comes from its plain-text [`title`](Self::title) by
+    /// default. Setting this replaces the announced name without changing what
+    /// is displayed. A dialog without a title, or with a composed one, has no
+    /// accessible name, so set this whenever the dialog is drawn without a
+    /// plain-text title.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -795,7 +810,11 @@ impl RenderOnce for Dialog {
                             .w(view_size.width)
                             .h(view_size.height)
                             .focus_handle(self.focus_handle.clone())
-                            .accessibility_label(self.accessible_title.clone())
+                            .accessibility_label(
+                                self.accessibility_label
+                                    .clone()
+                                    .or_else(|| self.accessible_title.clone()),
+                            )
                             .accessibility_description(self.accessible_description.clone())
                             .close_on_escape(self.props.keyboard && !closing)
                             .close_on_backdrop_press(self.props.overlay_closable && !closing)
@@ -1126,6 +1145,40 @@ pub(crate) mod tests {
                 (gpui::Role::Dialog, some("Rename file"), None),
             ]
         );
+    }
+
+    /// A dialog can be named without drawing a title, and the name set on it
+    /// wins over its title whichever is set first.
+    #[cfg(feature = "test-support")]
+    #[gpui::test]
+    fn an_accessibility_label_names_a_dialog(cx: &mut TestAppContext) {
+        let cx = window(cx, size(px(900.), px(600.)));
+        let names = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|window, _| accessible_dialogs(window))
+        };
+        let search = [(gpui::Role::Dialog, Some("Search".to_owned()), None)];
+
+        open(cx, |dialog, _, _| {
+            assert!(dialog.title.is_none());
+            dialog.accessibility_label("Search").child("body")
+        });
+        assert_eq!(names(cx), search);
+        cx.update(|window, cx| window.close_all_dialogs(cx));
+
+        for label_first in [true, false] {
+            open(cx, move |dialog, _, _| {
+                if label_first {
+                    dialog.accessibility_label("Search").title("Find a page")
+                } else {
+                    dialog.title("Find a page").accessibility_label("Search")
+                }
+            });
+            assert_eq!(names(cx), search, "label first: {label_first}");
+            cx.update(|window, cx| window.close_all_dialogs(cx));
+        }
     }
 
     /// A composed title has no text before it renders, so it does not name
